@@ -70,7 +70,7 @@ function getPossibleMoves(piece) {
     for (let dir = 0; dir < 4; dir++) {
         piece.dir = dir;
         // For each horizontal position
-        for (let x = 0; x < nx - piece.type.size; x++) {
+        for (let x = 0; x < nx - piece.type.size + 1; x++) {
             let y = getDropPosition(piece, x);
             let new_blocks = copyBlocks(blocks);
             eachblock(piece.type, x, y, piece.dir, function(x, y) {
