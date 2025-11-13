@@ -37,7 +37,7 @@ function initializeBoard(nx, ny) {
 // game constants
 //-------------------------------------------------------------------------
 
-var KEY = { ESC: 27, SPACE: 32, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40 },
+var KEY = { ESC: 27, SPACE: 32, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, B: 66, P: 80 },
     DIR = { UP: 0, RIGHT: 1, DOWN: 2, LEFT: 3, MIN: 0, MAX: 3, AI: -1 },
     stats = new Stats(),
     canvas = get('canvas'),
@@ -48,6 +48,8 @@ var KEY = { ESC: 27, SPACE: 32, LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40 },
     nx = 10, // width of tetris court (in blocks)
     ny = 20, // height of tetris court (in blocks)
     nu = 5;  // width/height of upcoming preview (in blocks)
+
+var beamSearchActive = false;
 
 //-------------------------------------------------------------------------
 // game variables (initialized during reset)
@@ -78,13 +80,87 @@ var dx, dy,    // pixel size of a single tetris block
 //                               ------
 //                               0x44C0
 //-------------------------------------------------------------------------
-const i = { size: 4, blocks: [0x0F00, 0x2222, 0x00F0, 0x4444], color: 'cyan' };
-const j = { size: 3, blocks: [0x44C0, 0x8E00, 0x6440, 0x0E20], color: 'blue' };
-const l = { size: 3, blocks: [0x4460, 0x0E80, 0xC440, 0x2E00], color: 'orange' };
-const o = { size: 2, blocks: [0xCC00, 0xCC00, 0xCC00, 0xCC00], color: 'yellow' };
-const s = { size: 3, blocks: [0x06C0, 0x8C40, 0x6C00, 0x4620], color: 'green' };
-const t = { size: 3, blocks: [0x0E40, 0x4C40, 0x4E00, 0x4640], color: 'purple' };
-const z = { size: 3, blocks: [0x0C60, 0x4C80, 0xC600, 0x2640], color: 'red' };
+
+//-------------------------------------------------------------------------
+//  i
+//  
+//  1111 F  1000 8  1111 F  1000 8                                                              
+//  0000 0  1000 8  0000 0  1000 8                                                          
+//  0000 0  1000 8  0000 0  1000 8                                                          
+//  0000 0  1000 8  0000 0  1000 8                                                          
+//                                                                                     
+//  F000    8888    F000    8888  
+// [0xF000, 0x8888, 0xF000, 0x8888]                                                                                   
+//                                                                                     
+//  j
+//
+//  0100 4  1000 8  1100 C  1110 E                                              
+//  0100 4  1110 E  1000 8  0010 2                                              
+//  1100 C  0000 0  1000 8  0000 0                                                
+//  0000 0  0000 0  0000 0  0000 0
+//  
+//  44C0    8E00    C880    E200
+// [0x44C0, 0x8E00, 0xC880, 0xE200]
+// 
+//  l
+//                                                                       
+//  1000 8  1110 E  1100 C  0010 2                                                     
+//  1000 8  1000 8  0100 4  1110 E                                                  
+//  1100 C  0000 0  0100 4  0000 0                                              
+//  0000 0  0000 0  0000 0  0000 0                                          
+//  
+//  88C0    E800    C440    2E00
+//
+// [0x88C0, 0xE800, 0xC440, 0x2E00]
+//                                                                       
+//  o
+//                                                                       
+//  1100 C  1100 C  1100 C  1100 C                                                     
+//  1100 C  1100 C  1100 C  1100 C                                                  
+//  0000 0  0000 0  0000 0  0000 0                                              
+//  0000 0  0000 0  0000 0  0000 0  
+//  
+//  CC00    CC00    CC00    CC00
+// [0xCC00, 0xCC00, 0xCC00, 0xCC00]
+//
+//  s
+//                                                                      
+//  0110 6  1000 8  0110 6  1000 8
+//  1100 C  1100 C  1100 C  1100 C
+//  0000 0  0100 4  0000 0  0100 4
+//  0000 0  0000 0  0000 0  0000 0
+//                                              
+//  6C00    8C40    6C00    8C40  
+//
+// [0x6C00, 0x8C40, 0x6C00, 0x8C40]
+//
+//  z
+//
+//  1100 C  0100 4  1100 C  0100 4 
+//  0110 6  1100 C  0110 6  1100 C 
+//  0000 0  1000 8  0000 0  1000 8 
+//  0000 0  0000 0  0000 0  0000 0 
+//  
+//  C600    4C80    C600    4C80        
+// [0xC600, 0x4C80, 0xC600, 0x4C80]  
+//
+// t
+// 
+//  1110 E  0100 4  0100 4  1000 8
+//  0100 4  1100 C  1110 E  1100 C
+//  0000 0  0100 4  0000 0  1000 8
+//  0000 0  0000 0  0000 0  0000 0
+//  
+//  0E40    4C40    4E00    8C80
+// [0x0E40, 0x4C40, 0x4E00, 0x8C80]
+//-------------------------------------------------------------------------
+const i = { size: [4, 1, 4, 1], blocks: [0xF000, 0x8888, 0xF000, 0x8888], color: 'cyan' };
+const j = { size: [2, 3, 2, 3], blocks: [0x44C0, 0x8E00, 0xC880, 0xE200], color: 'blue' };
+const l = { size: [2, 3, 2, 3], blocks: [0x88C0, 0xE800, 0xC440, 0x2E00], color: 'orange' };
+const o = { size: [2, 2, 2, 2], blocks: [0xCC00, 0xCC00, 0xCC00, 0xCC00], color: 'yellow' };
+const s = { size: [3, 2, 3, 2], blocks: [0x6C00, 0x8C40, 0x6C00, 0x8C40], color: 'green' };
+const z = { size: [3, 2, 3, 2], blocks: [0xC600, 0x4C80, 0xC600, 0x4C80], color: 'red' };
+const t = { size: [3, 2, 3, 2], blocks: [0x0E40, 0x4C40, 0x4E00, 0x8C80], color: 'purple' };
 
 //------------------------------------------------
 // do the bit manipulation and iterate through each
@@ -106,10 +182,11 @@ function eachblock(type, x, y, dir, fn) {
 //-----------------------------------------------------
 // check if a piece can fit into a position in the grid
 //-----------------------------------------------------
-function occupied(type, x, y, dir) {
+function occupied(type, x, y, dir, board) {
     var result = false
+    board = board || blocks;
     eachblock(type, x, y, dir, function (x, y) {
-        if ((x < 0) || (x >= nx) || (y < 0) || (y >= ny) || getBlock(x, y))
+        if ((x < 0) || (x >= nx) || (y < 0) || (y >= ny) || (board[x] && board[x][y]))
             result = true;
     });
     return result;
@@ -128,7 +205,7 @@ function randomPiece() {
     if (pieces.length === 0)
         pieces = [i, i, i, i, j, j, j, j, l, l, l, l, o, o, o, o, s, s, s, s, t, t, t, t, z, z, z, z];
     var type = pieces.splice(random(0, pieces.length - 1), 1)[0];
-    return { type: type, dir: DIR.UP, x: Math.round(random(0, nx - type.size)), y: 0 };
+    return { type: type, dir: DIR.UP, x: Math.round(random(0, nx - type.size[0])), y: 0 };
 }
 
 
@@ -195,6 +272,23 @@ function keydown(ev) {
     else if (ev.keyCode == KEY.SPACE) {
         play();
         handled = true;
+    }
+    if (ev.keyCode == KEY.B) {
+        beamSearchActive = !beamSearchActive;
+        console.log("Beam search active: " + beamSearchActive);
+        document.getElementById('beam-search-status').innerText = beamSearchActive ? 'ON' : 'OFF';
+    }
+    if (ev.keyCode == KEY.P) {
+        beamSearchActive = true;
+        document.getElementById('beam-search-status').innerText = 'ON';
+        var p_loop = setInterval(function() {
+            if(playing) {
+                actions.push(DIR.AI);
+            } else {
+                clearInterval(p_loop);
+            }
+        }, 
+        1);
     }
     if (handled)
         ev.preventDefault(); // prevent arrow keys from scrolling the page (supported in IE9+ and all other browsers)
@@ -326,7 +420,7 @@ function removeLine(n) {
     var x, y;
     for (y = n; y >= 0; --y) {
         for (x = 0; x < nx; ++x)
-            setBlock(x, y, (y == 0) ? null : getBlock(x, y - 1));
+            setBlock(x, y, (y == 0) ? 0 : getBlock(x, y - 1));
     }
 }
 
@@ -371,7 +465,7 @@ function drawCourt() {
 
 function drawNext() {
     if (invalid.next) {
-        var padding = (nu - next.type.size) / 2; // half-arsed attempt at centering next piece display
+        var padding = (nu - next.type.size[0]) / 2; // half-arsed attempt at centering next piece display
         uctx.save();
         uctx.translate(0.5, 0.5);
         uctx.clearRect(0, 0, nu * dx, nu * dy);
@@ -410,7 +504,12 @@ function drawBlock(ctx, x, y, color) {
 }
 
 function agent() {
-    let bestMove = selectBestMove(current);
+    let bestMove;
+    if (beamSearchActive) {
+        bestMove = selectBestMoveBeamSearch(current, next);
+    } else {
+        bestMove = selectBestMove(current, blocks);
+    }
     if (bestMove) {
         let dropY = getDropPosition(bestMove.piece, bestMove.x);
         current.x = bestMove.x;
